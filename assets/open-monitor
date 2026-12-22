@@ -1,0 +1,13 @@
+#!/bin/bash
+set -eu
+systemctl --user start htop-monitor.target
+for attempt in {1..40}; do
+  if curl --noproxy '*' --max-time 1 --silent --fail http://localhost:3000/api/health >/dev/null; then
+    url='http://localhost:3000/d/fedora-htop/monitor?orgId=1'
+    if [[ "${1:-}" != full ]]; then url="$url&kiosk"; fi
+    exec xdg-open "$url"
+  fi
+  sleep 0.5
+done
+notify-send 'htop — Grafana' 'Не удалось запустить монитор. Проверьте systemctl --user status htop-grafana'
+exit 1

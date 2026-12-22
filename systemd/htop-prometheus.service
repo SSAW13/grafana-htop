@@ -1,0 +1,14 @@
+[Unit]
+Description=Local htop dashboard - prometheus
+PartOf=htop-monitor.target
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=@HOME@/.local/share/htop-grafana/bin/prometheus --config.file=@HOME@/.config/htop-grafana/prometheus.yml --storage.tsdb.path=@HOME@/.local/state/htop-grafana/prometheus --web.listen-address=127.0.0.1:9090 --query.max-concurrency=6 --log.level=warn
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=yes
+Environment=NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
+

@@ -1,0 +1,60 @@
+name: Installer CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: ['ubuntu:24.04', 'debian:13-slim', 'fedora:44']
+    container: ${{ matrix.distro }}
+    steps:
+      - name: Install test dependencies
+        shell: bash
+        run: |
+          set -euxo pipefail
+          if command -v apt-get >/dev/null; then
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+              ca-certificates curl python3 tar gzip git passwd util-linux
+          else
+            dnf install -y python3 ca-certificates git tar gzip shadow-utils util-linux
+            command -v curl || dnf install -y curl-minimal
+          fi
+          useradd --create-home monitorci
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate code and templates
+        shell: bash
+        run: |
+          bash -n install.sh
+          bash -n assets/open-monitor
+          python3 -m compileall -q install.py assets tests
+          python3 -m unittest discover -s tests -v
+      - name: Download verified releases, install twice and query Grafana
+        shell: bash
+        run: |
+          cp -R . /home/monitorci/project
+          chown -R monitorci:monitorci /home/monitorci/project
+          runuser -u monitorci -- bash -c 'cd /home/monitorci/project && python3 tests/smoke.py'
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Python files
+        run: python -m compileall -q install.py assets tests
+      - name: Run install.cmd twice and query Grafana
+        run: python tests/smoke.py

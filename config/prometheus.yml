@@ -1,0 +1,26 @@
+global:
+  scrape_interval: 1s
+  scrape_timeout: 900ms
+  evaluation_interval: 30s
+storage:
+  tsdb:
+    retention:
+      time: 7d
+      size: 1GB
+scrape_configs:
+  - job_name: fedora
+    static_configs:
+      - targets: ['127.0.0.1:9100']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'node_(cpu_seconds_total|memory_(MemAvailable|MemTotal|SwapTotal|SwapFree)_bytes|boot_time_seconds|procs_running|load(1|5|15)|disk_(read|written)_bytes_total|network_(receive|transmit)_bytes_total|hwmon_(temp_celsius|chip_names)|power_supply_capacity|filesystem_(avail|size)_bytes)'
+        action: keep
+      - source_labels: [mode]
+        regex: 'irq|nice|user|system|steal|softirq|iowait'
+        action: drop
+      - source_labels: [mountpoint]
+        regex: '|/'
+        action: keep
+  - job_name: processes
+    static_configs:
+      - targets: ['127.0.0.1:9256']

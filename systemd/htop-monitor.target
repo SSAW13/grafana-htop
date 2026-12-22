@@ -1,0 +1,6 @@
+[Unit]
+Description=Local htop monitoring with Grafana
+Wants=htop-node.service htop-processes.service htop-prometheus.service htop-grafana.service
+
+[Install]
+WantedBy=default.target
