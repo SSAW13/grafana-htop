@@ -6,7 +6,11 @@ if exist "%RUNTIME%\ready" if exist "%RUNTIME%\python.exe" if exist "%RUNTIME%\p
 if not exist "%RUNTIME%" mkdir "%RUNTIME%" || goto fail
 set "ARCHIVE=%RUNTIME%\runtime.zip"
 curl.exe -fL --retry 4 --connect-timeout 30 "https://www.python.org/ftp/python/3.14.6/python-3.14.6-embed-amd64.zip" -o "%ARCHIVE%" || goto fail
-powershell.exe -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; if ((Get-FileHash -LiteralPath $env:ARCHIVE -Algorithm SHA256).Hash -ne 'df901e84a896ff1ee720ad03377e0c8d8c2244fda79808aeeaff6316df1cb75c') { throw 'Python SHA256 mismatch' }; Expand-Archive -LiteralPath $env:ARCHIVE -DestinationPath $env:RUNTIME -Force" || goto fail
+set "PYTHON_SHA256=df901e84a896ff1ee720ad03377e0c8d8c2244fda79808aeeaff6316df1cb75c"
+powershell.exe -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; $sha=[System.Security.Cryptography.SHA256]::Create(); try { $actual=[BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($env:ARCHIVE))).Replace('-','') } finally { $sha.Dispose() }; if ($actual -ne $env:PYTHON_SHA256) { throw 'Python SHA256 mismatch' }" || goto fail
+"%SystemRoot%\System32\tar.exe" -xf "%ARCHIVE%" -C "%RUNTIME%" || goto fail
+if not exist "%RUNTIME%\python.exe" goto fail
+if not exist "%RUNTIME%\pythonw.exe" goto fail
 del "%ARCHIVE%"
 echo ok>"%RUNTIME%\ready"
 :install

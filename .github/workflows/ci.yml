@@ -56,5 +56,7 @@ jobs:
           persist-credentials: false
       - name: Check Python files
         run: python -m compileall -q install.py assets tests
+      - name: Verify the Windows bootstrap without PowerShell modules
+        run: python tests/test_windows_bootstrap.py -v
       - name: Run install.cmd twice and query Grafana
         run: python tests/smoke.py
