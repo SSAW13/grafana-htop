@@ -1,0 +1,23 @@
+[Desktop Entry]
+Type=Application
+Name=htop — Grafana
+Comment=Fedora system monitor and process list
+Comment[ru]=Монитор системы Fedora и список процессов
+Exec=@HOME@/.local/share/htop-grafana/bin/open-monitor
+Icon=@HOME@/.local/share/htop-grafana/monitor.svg
+Terminal=false
+StartupNotify=false
+Categories=System;Monitor;
+Keywords=CPU;RAM;htop;Grafana;processes;
+Keywords[ru]=процессы;монитор;нагрузка;память;
+Actions=Full;Stop;
+
+[Desktop Action Full]
+Name=Open Grafana with controls
+Name[ru]=Открыть с панелью управления
+Exec=@HOME@/.local/share/htop-grafana/bin/open-monitor full
+
+[Desktop Action Stop]
+Name=Stop monitoring
+Name[ru]=Остановить мониторинг
+Exec=systemctl --user stop htop-monitor.target

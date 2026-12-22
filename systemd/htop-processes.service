@@ -1,0 +1,14 @@
+[Unit]
+Description=Local htop dashboard - processes
+PartOf=htop-monitor.target
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I @HOME@/.local/share/htop-grafana/bin/live.py
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=yes
+Environment=NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
+

@@ -1,0 +1,10 @@
+apiVersion: 1
+providers:
+  - name: Fedora
+    orgId: 1
+    type: file
+    disableDeletion: true
+    allowUiUpdates: true
+    updateIntervalSeconds: 10
+    options:
+      path: @HOME@/.config/htop-grafana/dashboards

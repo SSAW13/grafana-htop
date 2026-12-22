@@ -1,0 +1,24 @@
+{
+  "grafana": {
+    "url": "https://dl.grafana.com/grafana/release/13.4.1/grafana_13.4.1_50820429376_linux_amd64.tar.gz",
+    "sha256": "b5b19a018c5cd20bb94b6fdbe248a1572a04a51b060e9cf4ee16275ccc8f32ba",
+    "binaries": {
+      "grafana/bin/grafana": "d1e5436e7e011bd529faed8bdeda90f823ae6240b80a60aa0c03994acc66f5b7"
+    }
+  },
+  "prometheus": {
+    "url": "https://github.com/prometheus/prometheus/releases/download/v3.17.0/prometheus-3.17.0.linux-amd64.tar.gz",
+    "sha256": "9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427",
+    "binaries": {
+      "bin/prometheus": "5c1b9190ffd8ef8f094d47237699886995c3783fd14db1bb93c3092394b998ca",
+      "bin/promtool": "45a75c8a8e24b3eb2778110ab21ead3c896c6fa2a2b5cf7ebdfd7e695f0d13ed"
+    }
+  },
+  "node_exporter": {
+    "url": "https://github.com/prometheus/node_exporter/releases/download/v1.13.1/node_exporter-1.13.1.linux-amd64.tar.gz",
+    "sha256": "5c00c5234f1ee45900b25539a5a0ab82146a098c15c16a4ec3bc855b597a6477",
+    "binaries": {
+      "bin/node_exporter": "5c7887543589ddea913d4fe0b29a2e32ca644646d9b0dcaf91e3d6cc767440e1"
+    }
+  }
+}

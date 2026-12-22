@@ -1,0 +1,14 @@
+[Unit]
+Description=Local htop dashboard - node
+PartOf=htop-monitor.target
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=@HOME@/.local/share/htop-grafana/bin/node_exporter --web.listen-address=127.0.0.1:9100 --web.disable-exporter-metrics --collector.disable-defaults --collector.cpu --collector.meminfo --collector.stat --collector.time --collector.loadavg --collector.diskstats --collector.netdev --collector.hwmon --collector.filesystem --collector.powersupplyclass --collector.uname
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=yes
+Environment=NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
+

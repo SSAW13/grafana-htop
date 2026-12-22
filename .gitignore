@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.log
+*.tgz
+*.tar.gz
+*.zip
+*.whl
+*.db
+.venv/
+.env
+admin-password
+secret
+state/
+backups/

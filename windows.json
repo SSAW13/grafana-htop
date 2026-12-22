@@ -1,0 +1,17 @@
+{
+  "grafana": {
+    "url": "https://dl.grafana.com/grafana/release/13.4.1/grafana_13.4.1_50820429376_windows_amd64.tar.gz",
+    "sha256": "01e7d5df278d1da4d50d26c22dc32d384723cdde177685500e3e2d8fe56a5dbc",
+    "files": ["grafana/bin/grafana.exe", "grafana/conf/defaults.ini"]
+  },
+  "prometheus": {
+    "url": "https://github.com/prometheus/prometheus/releases/download/v3.17.0/prometheus-3.17.0.windows-amd64.zip",
+    "sha256": "855e5b8faef5b332da9ee49dd18cb14eaa8e215cdccf0a7e54c3f24cec39f3d9",
+    "files": ["bin/prometheus.exe", "bin/promtool.exe"]
+  },
+  "psutil": {
+    "url": "https://files.pythonhosted.org/packages/b4/90/e2159492b5426be0c1fef7acba807a03511f97c5f86b3caeda6ad92351a7/psutil-7.2.2-cp37-abi3-win_amd64.whl",
+    "sha256": "eb7e81434c8d223ec4a219b5fc1c47d0417b12be7ea866e24fb5ad6e84b3d988",
+    "files": ["bin/psutil/__init__.py"]
+  }
+}
