@@ -1,12 +1,15 @@
 """Per-user Windows supervisor. The stop file requests shutdown."""
 
-import msvcrt
 import os
 from pathlib import Path
 import subprocess
 import sys
 import time
 import traceback
+
+# Embedded Python does not add the script directory to sys.path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import psutil
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / "state"
@@ -30,6 +33,36 @@ SERVICES = [
 ]
 
 
+def stop_services(services):
+    """Stop only this supervisor's services and their plugin processes."""
+    roots = [proc for proc in services if proc.poll() is None]
+    # Once Grafana exits its plugins cannot be discovered by parent PID.
+    plugins = set()
+    for proc in roots:
+        try:
+            plugins.update(proc.children(recursive=True))
+        except psutil.NoSuchProcess:
+            pass
+
+    for proc in roots:
+        try:
+            proc.terminate()
+        except psutil.NoSuchProcess:
+            pass
+
+    # Let plugins exit when their connection to Grafana closes. A plugin that
+    # stays alive holds its .exe open on Windows and blocks upgrades and cleanup.
+    _, alive = psutil.wait_procs([*roots, *plugins], timeout=3)
+    for proc in alive:
+        try:
+            proc.kill()
+        except psutil.NoSuchProcess:
+            pass
+    _, alive = psutil.wait_procs(alive, timeout=10)
+    if alive:
+        raise RuntimeError(f"Monitor processes still running: {[p.pid for p in alive]}")
+
+
 def run(log):
     os.environ["NO_PROXY"] = "127.0.0.1,localhost"
     children = {}
@@ -37,7 +70,7 @@ def run(log):
         while not STOP.exists():
             for i, args in enumerate(SERVICES):
                 if i not in children or children[i].poll() is not None:
-                    children[i] = subprocess.Popen(
+                    children[i] = psutil.Popen(
                         args,
                         cwd=ROOT,
                         stdin=subprocess.DEVNULL,
@@ -47,13 +80,12 @@ def run(log):
                     )
             time.sleep(2)
     finally:
-        for proc in reversed(list(children.values())):
-            if proc.poll() is None:
-                proc.terminate()
-                proc.wait(timeout=15)
+        stop_services(reversed(children.values()))
 
 
 if __name__ == "__main__":
+    import msvcrt
+
     with (STATE / "supervisor.lock").open("a+b") as lock:
         lock.seek(0)
         try:

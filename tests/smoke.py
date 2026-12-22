@@ -58,7 +58,7 @@ def check(offset):
                 assert "cmdline" not in rows[0]["metric"]
     up = get(f"http://127.0.0.1:{9090 + offset}/api/v1/query?query=up")["data"]["result"]
     assert len(up) == (1 if WIN else 2) and all(t["value"][1] == "1" for t in up)
-    print("OK:", platform.platform(), len(dash["panels"]), "panels, both sources, all targets")
+    return len(dash["panels"])
 
 
 def smoke(home, seed, offset):
@@ -90,6 +90,22 @@ def smoke(home, seed, offset):
         assert all(p.stat().st_mode & 0o077 == 0 for p in keys)
     subprocess.run(cmd, env=env, cwd=ROOT, check=True)
     assert originals == [p.read_bytes() for p in keys]
+    if WIN:
+        # Use the packaged psutil and the installed supervisor for the tree test.
+        subprocess.run(
+            [
+                str(app / "python-3.14.6/python.exe"),
+                "-B",
+                "-X",
+                "utf8",
+                str(ROOT / "tests/test_shutdown.py"),
+                "-v",
+            ],
+            cwd=app,
+            env=env,
+            check=True,
+            timeout=60,
+        )
     units = home / ".config/systemd/user"
     if offset:
         assert not WIN
@@ -129,20 +145,56 @@ def smoke(home, seed, offset):
                 processes.append(
                     subprocess.Popen(command, env=env, cwd=app, stdout=out, stderr=out)
                 )
-            check(offset)
-        except Exception:
-            for log in (home / "test.log", app / "state/monitor.log"):
-                if log.exists():
-                    print(log.read_text(encoding="utf-8", errors="replace")[-3500:])
-            raise
+            count = check(offset)
+            print(f"Verified {count} panels, both sources and all targets", flush=True)
         finally:
             if WIN and processes:
                 (app / "state/stop").touch()
-                processes[0].wait(timeout=35)
-            for proc in reversed(processes):
-                if proc.poll() is None:
-                    proc.terminate()
-                    proc.wait(timeout=30)
+                supervisor = processes[0]
+                try:
+                    code = supervisor.wait(timeout=35)
+                except subprocess.TimeoutExpired:
+                    supervisor.kill()
+                    supervisor.wait(timeout=10)
+                    raise
+                if code:
+                    raise RuntimeError(f"Windows supervisor exited with status {code}")
+            else:
+                for proc in reversed(processes):
+                    if proc.poll() is None:
+                        proc.terminate()
+                        proc.wait(timeout=30)
+
+
+def cleanup_profile(profile):
+    # Windows may release an executable a little after its process has exited.
+    # Retry only temporary access/sharing errors. Never turn a leak into success.
+    for attempt in range(7):
+        try:
+            profile.cleanup()
+            return
+        except OSError as exc:
+            if not WIN or getattr(exc, "winerror", None) not in (5, 32, 33) or attempt == 6:
+                raise
+            print(f"Waiting for Windows to release {exc.filename} ({attempt + 1}/6)", flush=True)
+            time.sleep(0.2 * 2**attempt)
+
+
+def run_test(seed, offset):
+    profile = tempfile.TemporaryDirectory(prefix="htop-ci-")
+    home = Path(profile.name)
+    try:
+        smoke(home, seed, offset)
+    except Exception:
+        for log in (home / "test.log", home / "htop-grafana/state/monitor.log"):
+            if log.exists():
+                print(log.read_text(encoding="utf-8", errors="replace")[-3500:])
+        raise
+    finally:
+        cleanup_profile(profile)
+    if home.exists():
+        raise RuntimeError(f"Temporary profile still exists: {home}")
+    print("OK:", platform.platform(), "monitor stopped, temporary profile removed")
 
 
 if __name__ == "__main__":
@@ -152,5 +204,4 @@ if __name__ == "__main__":
     )
     parser.add_argument("--offset", type=int, default=0, help="Shift test ports on Linux")
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="htop-ci-") as tmp:
-        smoke(Path(tmp), args.seed, args.offset)
+    run_test(args.seed, args.offset)
