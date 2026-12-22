@@ -3,12 +3,77 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Existing release to fill from main, e.g. v1.0.1 (empty = test only)'
+        type: string
+        required: false
 
 permissions:
   contents: read
 
 jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      create: ${{ steps.version.outputs.create }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Select the original release sources
+        id: version
+        env:
+          REQUESTED: ${{ inputs.release_tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=""
+          create=false
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag="$GITHUB_REF_NAME"
+            create=true
+          elif [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+              tag="$REQUESTED"
+            elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
+              tag=$(git log -1 --format='%(trailers:key=Release-Assets,valueonly)')
+            fi
+          fi
+          if [[ -n "$tag" ]]; then
+            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
+            git merge-base --is-ancestor "refs/tags/$tag" HEAD
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "create=$create" >> "$GITHUB_OUTPUT"
+      - name: Cross-build Linux and Windows installers
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if [[ -n "$TAG" ]]; then
+            python3 packaging/build.py --tag "$TAG"
+          else
+            python3 packaging/build.py
+          fi
+          cd dist
+          sha256sum --check SHA256SUMS
+          ./grafana-htop-linux-amd64.run --version
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installers
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
   linux:
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -33,6 +98,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: installers
+          path: dist
       - name: Validate code and templates
         shell: bash
         run: |
@@ -43,20 +112,77 @@ jobs:
       - name: Download verified releases, install twice and query Grafana
         shell: bash
         run: |
+          (cd dist && sha256sum --check SHA256SUMS)
+          chmod +x dist/grafana-htop-linux-amd64.run
           cp -R . /home/monitorci/project
           chown -R monitorci:monitorci /home/monitorci/project
-          runuser -u monitorci -- bash -c 'cd /home/monitorci/project && python3 tests/smoke.py'
+          runuser -u monitorci -- bash -c 'cd /home/monitorci/project && python3 tests/smoke.py --installer dist/grafana-htop-linux-amd64.run'
 
   windows:
+    needs: build
     runs-on: windows-2022
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: installers
+          path: dist
       - name: Check Python files
         run: python -m compileall -q install.py assets tests
       - name: Verify the Windows bootstrap without PowerShell modules
         run: python tests/test_windows_bootstrap.py -v
-      - name: Run install.cmd twice and query Grafana
-        run: python tests/smoke.py
+      - name: Run the Windows installer twice and query Grafana
+        run: python tests/smoke.py --installer dist/grafana-htop-windows-amd64.exe
+
+  publish:
+    needs: [build, linux, windows]
+    if: needs.build.outputs.tag != '' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ needs.build.outputs.tag }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: installers
+          path: dist
+      - name: Publish the tested files and preserve existing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+          CREATE: ${{ needs.build.outputs.create }}
+        working-directory: dist
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS
+          files=(grafana-htop-linux-amd64.run grafana-htop-windows-amd64.exe SHA256SUMS)
+          if names=$(gh release view "$TAG" --json assets --jq '.assets[].name'); then
+            missing=()
+            for file in "${files[@]}"; do
+              if grep -Fxq "$file" <<< "$names"; then
+                gh release download "$TAG" --pattern "$file" --dir existing
+                cmp "existing/$file" "$file"
+              else
+                missing+=("$file")
+              fi
+            done
+            if (( ${#missing[@]} )); then
+              gh release upload "$TAG" "${missing[@]}"
+            fi
+          elif [[ "$CREATE" == true ]]; then
+            flags=(--verify-tag --title "$TAG" --generate-notes)
+            if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
+            gh release create "$TAG" "${files[@]}" "${flags[@]}"
+          else
+            echo "Existing release $TAG not found" >&2
+            exit 1
+          fi
+          gh release view "$TAG" --json url,assets --jq '{url, files: [.assets[].name]}'

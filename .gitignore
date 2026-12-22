@@ -12,3 +12,5 @@ admin-password
 secret
 state/
 backups/
+
+/dist/

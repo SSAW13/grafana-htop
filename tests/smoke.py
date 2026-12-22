@@ -61,7 +61,7 @@ def check(offset):
     return len(dash["panels"])
 
 
-def smoke(home, seed, offset):
+def smoke(home, seed, offset, installer):
     env = dict(
         os.environ,
         HOME=str(home),
@@ -77,11 +77,12 @@ def smoke(home, seed, offset):
         (app / "bin").mkdir(parents=True)
         for rel in ("grafana", "bin/prometheus", "bin/promtool", "bin/node_exporter"):
             (app / rel).symlink_to((seed / rel).resolve())
-    cmd = (
-        ["cmd.exe", "/d", "/c", "install.cmd", "--no-start"]
-        if WIN
-        else ["bash", "./install.sh", "--no-start"]
-    )
+    if installer:
+        cmd = [str(installer.resolve()), "--no-start"]
+    elif WIN:
+        cmd = ["cmd.exe", "/d", "/c", "install.cmd", "--no-start"]
+    else:
+        cmd = ["bash", "./install.sh", "--no-start"]
     subprocess.run(cmd, env=env, cwd=ROOT, check=True)
     keys = [cfg / "admin-password", cfg / "secret"]
     originals = [p.read_bytes() for p in keys]
@@ -180,11 +181,11 @@ def cleanup_profile(profile):
             time.sleep(0.2 * 2**attempt)
 
 
-def run_test(seed, offset):
+def run_test(seed, offset, installer):
     profile = tempfile.TemporaryDirectory(prefix="htop-ci-")
     home = Path(profile.name)
     try:
-        smoke(home, seed, offset)
+        smoke(home, seed, offset, installer)
     except Exception:
         for log in (home / "test.log", home / "htop-grafana/state/monitor.log"):
             if log.exists():
@@ -203,5 +204,6 @@ if __name__ == "__main__":
         "--seed", type=Path, help="Reuse verified Linux binaries instead of downloading"
     )
     parser.add_argument("--offset", type=int, default=0, help="Shift test ports on Linux")
+    parser.add_argument("--installer", type=Path, help="Test the compiled release installer")
     args = parser.parse_args()
-    run_test(args.seed, args.offset)
+    run_test(args.seed, args.offset, args.installer)
