@@ -19,6 +19,7 @@ import zipfile
 
 SRC = Path(__file__).resolve().parent
 WIN = os.name == "nt"
+OFFLINE = os.environ.get("GHT_OFFLINE") == "1"
 HOME = Path.home()
 APP = (
     Path(os.environ["LOCALAPPDATA"]) / "htop-grafana" if WIN else HOME / ".local/share/htop-grafana"
@@ -94,6 +95,19 @@ def download(spec, destination):
         raise ValueError("SHA-256 mismatch: " + spec["url"])
 
 
+def package_archive(spec, tmp):
+    filename = spec["url"].rsplit("/", 1)[1]
+    if OFFLINE:
+        archive = SRC / "packages" / filename
+        if not archive.is_file() or sha(archive) != spec["sha256"]:
+            raise ValueError(f"Missing or corrupt embedded package: {filename}")
+        print("Verified offline:", filename, flush=True)
+        return archive
+    archive = tmp / filename
+    download(spec, archive)
+    return archive
+
+
 def installed(base, name, spec):
     if name == "grafana" and not all(
         (base / "grafana" / p).exists() for p in ("public/build", "conf/defaults.ini")
@@ -113,7 +127,7 @@ def installed(base, name, spec):
 
 
 def prepare(tmp):
-    """Download and verify everything before touching a running installation."""
+    """Stage verified packages before touching a running installation."""
     manifest = json.loads(read(SRC / ("windows.json" if WIN else "versions.json")))
     changes = []
     (tmp / "bin").mkdir()
@@ -121,8 +135,7 @@ def prepare(tmp):
         if installed(APP, name, spec):
             print(name, "OK")
             continue
-        archive = tmp / spec["url"].rsplit("/", 1)[1]
-        download(spec, archive)
+        archive = package_archive(spec, tmp)
         if name == "grafana":
             (tmp / name).mkdir()
             subprocess.run(
@@ -173,6 +186,18 @@ def prepare(tmp):
             changes.append(stamp)
         if not installed(tmp, name, spec):
             raise ValueError("Unexpected archive layout: " + name)
+    if OFFLINE and not WIN:
+        # Keep the collector independent of the system Python after setup exits.
+        stamp = ".python.sha256"
+        digest = read(SRC / "packages/python.sha256").split()[0]
+        if not (
+            (APP / stamp).is_file()
+            and read(APP / stamp) == digest
+            and os.access(APP / "python/bin/python3", os.X_OK)
+        ):
+            shutil.copytree(SRC / "python", tmp / "python", symlinks=True)
+            (tmp / stamp).write_text(digest, encoding="ascii")
+            changes.extend(["python", stamp])
     tool = "bin/promtool" + EXE
     subprocess.run(
         [
@@ -293,6 +318,9 @@ def render():
         )
         for unit in (SRC / "systemd").glob("htop-*"):
             files[UNITS / unit.name] = template(unit)
+        if OFFLINE:
+            unit = UNITS / "htop-processes.service"
+            files[unit] = files[unit].replace("/usr/bin/python3", str(APP / "python/bin/python3"))
     return files
 
 
@@ -396,7 +424,10 @@ def main():
         raise RuntimeError("Run as a normal user, without sudo.")
     if not WIN and not re.fullmatch(r"/[\w./-]+", str(HOME)):
         raise RuntimeError("Use a standard Linux home path without spaces or shell metacharacters.")
-    for tool in (("curl", "tar") if WIN else ("curl", "tar", "gzip")):
+    tools = ["tar"] if WIN else ["tar", "gzip"]
+    if not OFFLINE:
+        tools.append("curl")
+    for tool in tools:
         if not shutil.which(tool):
             raise RuntimeError("Missing dependency: " + tool)
     os.umask(0o077)

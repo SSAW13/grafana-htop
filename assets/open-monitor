@@ -1,8 +1,10 @@
 #!/bin/bash
 set -eu
 systemctl --user start htop-monitor.target
+python="$(dirname "$0")/../python/bin/python3"
+if [[ ! -x "$python" ]]; then python=/usr/bin/python3; fi
 for attempt in {1..40}; do
-  if curl --noproxy '*' --max-time 1 --silent --fail http://localhost:3000/api/health >/dev/null; then
+  if "$python" -I -c 'import urllib.request as u; u.build_opener(u.ProxyHandler({})).open("http://localhost:3000/api/health",timeout=1).close()' 2>/dev/null; then
     url='http://localhost:3000/d/fedora-htop/monitor?orgId=1'
     if [[ "${1:-}" != full ]]; then url="$url&kiosk"; fi
     exec xdg-open "$url"

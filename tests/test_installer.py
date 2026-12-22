@@ -49,6 +49,28 @@ class InstallerTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "SHA-256"):
                 install.download({"url": "https://example.invalid/test", "sha256": "0" * 64}, path)
 
+    def test_offline_never_falls_back_to_download(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "packages").mkdir()
+            archive = root / "packages/sample.tar.gz"
+            content = b"fixture"
+            spec = {"url": "https://example.invalid/sample.tar.gz",
+                    "sha256": install.hashlib.sha256(content).hexdigest()}
+            with (
+                patch.object(install, "OFFLINE", True),
+                patch.object(install, "SRC", root),
+                patch.object(install, "download") as download,
+            ):
+                with self.assertRaises(ValueError):
+                    install.package_archive(spec, root)
+                archive.write_bytes(b"corrupt")
+                with self.assertRaises(ValueError):
+                    install.package_archive(spec, root)
+                archive.write_bytes(content)
+                self.assertEqual(install.package_archive(spec, root), archive)
+                download.assert_not_called()
+
     def test_archive_layout(self):
         # Exercise the actual tar commands on small fixtures, without the network.
         with tempfile.TemporaryDirectory() as folder:

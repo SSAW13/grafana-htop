@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Existing release to fill from main, e.g. v1.0.1 (empty = test only)'
+        description: 'Existing release to fill from main, e.g. v1.0.2 (empty = test only)'
         type: string
         required: false
 
@@ -15,12 +15,12 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       create: ${{ steps.version.outputs.create }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -65,12 +65,26 @@ jobs:
           cd dist
           sha256sum --check SHA256SUMS
           ./grafana-htop-linux-amd64.run --version
+          grep '  grafana-htop-linux-' SHA256SUMS > linux.sha256
+          grep '  grafana-htop-windows-' SHA256SUMS > windows.sha256
       - uses: actions/upload-artifact@v7
         with:
-          name: installers
-          path: dist/
+          name: installer-linux
+          path: |
+            dist/*.run
+            dist/linux.sha256
+          compression-level: 0
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-windows
+          path: |
+            dist/*.exe
+            dist/windows.sha256
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
 
   linux:
     needs: build
@@ -95,12 +109,12 @@ jobs:
             command -v curl || dnf install -y curl-minimal
           fi
           useradd --create-home monitorci
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          name: installers
+          name: installer-linux
           path: dist
       - name: Validate code and templates
         shell: bash
@@ -109,10 +123,10 @@ jobs:
           bash -n assets/open-monitor
           python3 -m compileall -q install.py assets tests
           python3 -m unittest discover -s tests -v
-      - name: Download verified releases, install twice and query Grafana
+      - name: Install offline twice and query Grafana
         shell: bash
         run: |
-          (cd dist && sha256sum --check SHA256SUMS)
+          (cd dist && sha256sum --check linux.sha256)
           chmod +x dist/grafana-htop-linux-amd64.run
           cp -R . /home/monitorci/project
           chown -R monitorci:monitorci /home/monitorci/project
@@ -123,25 +137,25 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          name: installers
+          name: installer-windows
           path: dist
       - name: Check Python files
         run: python -m compileall -q install.py assets tests
       - name: Verify the Windows bootstrap without PowerShell modules
         run: python tests/test_windows_bootstrap.py -v
-      - name: Run the Windows installer twice and query Grafana
+      - name: Install offline twice and query Grafana
         run: python tests/smoke.py --installer dist/grafana-htop-windows-amd64.exe
 
   publish:
     needs: [build, linux, windows]
     if: needs.build.outputs.tag != '' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     permissions:
       contents: write
     concurrency:
@@ -150,7 +164,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: installers
+          pattern: installer-*
+          merge-multiple: true
           path: dist
       - name: Publish the tested files and preserve existing assets
         env:
@@ -162,6 +177,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          cat linux.sha256 windows.sha256 > SHA256SUMS
           sha256sum --check SHA256SUMS
           files=(grafana-htop-linux-amd64.run grafana-htop-windows-amd64.exe SHA256SUMS)
           if names=$(gh release view "$TAG" --json assets --jq '.assets[].name'); then
@@ -178,7 +194,8 @@ jobs:
               gh release upload "$TAG" "${missing[@]}"
             fi
           elif [[ "$CREATE" == true ]]; then
-            flags=(--verify-tag --title "$TAG" --generate-notes)
+            flags=(--verify-tag --title "$TAG" --generate-notes
+              --notes "Автономные установщики Windows x64 (.exe) и Linux x86-64 (.run). Все компоненты внутри. [Инструкция и исходники компонентов](https://github.com/$GH_REPO/blob/$TAG/README.md).")
             if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
             gh release create "$TAG" "${files[@]}" "${flags[@]}"
           else

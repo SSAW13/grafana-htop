@@ -24,7 +24,7 @@ func run() error {
 	}
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		fmt.Println("grafana-htop [--no-start] [--version]")
-		fmt.Println("Downloads verified packages and installs for the current user.")
+		fmt.Println("Installs bundled components offline for the current user.")
 		fmt.Println("--no-start  Install without starting services or enabling autostart.")
 		return nil
 	}
@@ -32,7 +32,20 @@ func run() error {
 	if len(args) > 1 || (len(args) == 1 && args[0] != "--no-start") {
 		return fmt.Errorf("unknown option; use --help")
 	}
-	dir, err := os.MkdirTemp("", "ght-")
+	// Use a user-writable executable filesystem even when /tmp is noexec.
+	base := ""
+	if runtime.GOOS == "linux" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		base = filepath.Join(home, ".local", "share", "htop-grafana")
+		if err := os.MkdirAll(base, 0700); err != nil {
+			return err
+		}
+	}
+	fmt.Println("Extracting offline packages...")
+	dir, err := os.MkdirTemp(base, "ght-")
 	if err != nil {
 		return err
 	}
@@ -52,6 +65,7 @@ func run() error {
 		cmd = exec.Command("/bin/bash", "./install.sh")
 	}
 	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GHT_OFFLINE=1")
 	cmd.Args = append(cmd.Args, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return cmd.Run()

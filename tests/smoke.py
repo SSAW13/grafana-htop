@@ -78,6 +78,9 @@ def smoke(home, seed, offset, installer):
         for rel in ("grafana", "bin/prometheus", "bin/promtool", "bin/node_exporter"):
             (app / rel).symlink_to((seed / rel).resolve())
     if installer:
+        # Keep loopback working, but fail any package download in either bootstrap.
+        for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+            env[key] = env[key.lower()] = "http://127.0.0.1:1"
         cmd = [str(installer.resolve()), "--no-start"]
     elif WIN:
         cmd = ["cmd.exe", "/d", "/c", "install.cmd", "--no-start"]
@@ -89,6 +92,13 @@ def smoke(home, seed, offset, installer):
     assert all(len(s) == 48 for s in originals) and originals[0] != originals[1]
     if not WIN:
         assert all(p.stat().st_mode & 0o077 == 0 for p in keys)
+        if installer:
+            python = app / "python/bin/python3"
+            assert os.access(python, os.X_OK)
+            unit = home / ".config/systemd/user/htop-processes.service"
+            assert f"ExecStart={python} -I " in unit.read_text()
+    elif installer:
+        assert (app / "python-3.14.6/python.exe").is_file()
     subprocess.run(cmd, env=env, cwd=ROOT, check=True)
     assert originals == [p.read_bytes() for p in keys]
     if WIN:
